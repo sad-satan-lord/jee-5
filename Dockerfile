@@ -2,12 +2,13 @@
 FROM python:3.10-slim
 
 # Install system dependencies required by Playwright (Chromium)
-# This handles libatomic, libnss3, etc. automatically
+# Added libatomic1 to fix "libatomic.so.1" error
 RUN apt-get update && apt-get install -y \
     wget \
     unzip \
     fonts-liberation \
     fonts-noto-color-emoji \
+    libatomic1 \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
