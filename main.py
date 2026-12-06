@@ -3,7 +3,7 @@ import json
 import asyncio
 from playwright.async_api import async_playwright
 
-# Apify SDK imports (optional, but good for logging)
+# Apify SDK imports
 try:
     from apify_client import ApifyClient
     from apify_actor import Actor
@@ -11,24 +11,9 @@ try:
 except ImportError:
     USE_APIFY_SDK = False
 
-def generate_m3u(events):
-    """Generate M3U content from extracted events."""
-    m3u_content = "#EXTM3U\n"
-    for i, event in enumerate(events):
-        title = event.get('title', f'Event {i+1}')
-        url = event.get('stream_url', '')
-        
-        # Escape special characters in title
-        safe_title = title.replace('#', '').replace('\n', ' ').strip()
-        
-        m3u_content += f"#EXTINF:-1,{safe_title}\n"
-        m3u_content += f"{url}\n"
-    return m3u_content
-
 async def extract_stream_url(page):
     """
     Intercept network requests to find the .m3u8 stream URL.
-    This is more reliable than parsing HTML.
     """
     stream_url = None
     
@@ -47,7 +32,6 @@ async def extract_stream_url(page):
         url = response.url
         
         if 'application/vnd.apple.mpegurl' in content_type or '.m3u8' in url:
-            # Verify it's not a small chunk, but the main playlist
             try:
                 body = await response.text()
                 if '#EXTM3U' in body:
@@ -55,14 +39,14 @@ async def extract_stream_url(page):
             except:
                 pass
 
-    # Wait a bit for network requests to trigger
+    # Wait for network requests to trigger
     await page.wait_for_timeout(3000)
     
     return stream_url
 
 async def main():
     async with async_playwright() as p:
-        # Launch Chromium with stealth settings
+        # Launch Chromium
         browser = await p.chromium.launch(
             headless=True,
             args=[
@@ -90,8 +74,6 @@ async def main():
             await page.wait_for_selector('.event-card', timeout=10000)
             
             # 2. Extract Event Links
-            # Note: Selectors may change. Inspect the page to confirm.
-            # Common selectors for Zee5 events:
             event_links = await page.query_selector_all('a[href*="/sports/"]')
             
             seen_urls = set()
@@ -101,8 +83,7 @@ async def main():
                 if not href or href in seen_urls:
                     continue
                 
-                # Filter for live events (Zee5 often uses specific classes or URLs)
-                # Example: Look for "Live" badge or specific URL patterns
+                # Filter for live events
                 title_elem = await link_elem.query_selector('.event-title')
                 if not title_elem:
                     continue
@@ -128,18 +109,17 @@ async def main():
                 # 4. Extract Stream URL
                 stream_url = await extract_stream_url(page)
                 
+                event_data = {
+                    "title": title.strip(),
+                    "stream_url": stream_url if stream_url else full_url,
+                    "page_url": full_url
+                }
+                
+                events.append(event_data)
+                
                 if stream_url:
-                    events.append({
-                        "title": title.strip(),
-                        "stream_url": stream_url
-                    })
                     print(f"Found stream: {stream_url}")
                 else:
-                    # Fallback: Use the page URL if no stream found
-                    events.append({
-                        "title": title.strip(),
-                        "stream_url": full_url
-                    })
                     print(f"No stream found, using page URL")
                 
                 # Go back to sports page to get next event
@@ -151,17 +131,31 @@ async def main():
             await browser.close()
         
         # 5. Generate M3U
-        m3u_content = generate_m3u(events)
+        m3u_content = "#EXTM3U\n"
+        for i, event in enumerate(events):
+            title = event.get('title', f'Event {i+1}')
+            url = event.get('stream_url', '')
+            
+            # Escape special characters in title
+            safe_title = title.replace('#', '').replace('\n', ' ').strip()
+            
+            m3u_content += f"#EXTINF:-1,{safe_title}\n"
+            m3u_content += f"{url}\n"
         
-        # Save to file
-        with open('output.m3u', 'w', encoding='utf-8') as f:
+        # Save M3U file
+        with open('zee5.m3u', 'w', encoding='utf-8') as f:
             f.write(m3u_content)
         
-        print(f"Generated M3U with {len(events)} events.")
+        # Save JSON debug file
+        with open('zee5.json', 'w', encoding='utf-8') as f:
+            json.dump(events, f, ensure_ascii=False, indent=2)
+        
+        print(f"Generated zee5.m3u and zee5.json with {len(events)} events.")
         
         # If using Apify SDK, save to storage
         if USE_APIFY_SDK:
-            await Actor.upload_file('output.m3u', 'output.m3u')
+            await Actor.upload_file('zee5.m3u', 'zee5.m3u')
+            await Actor.upload_file('zee5.json', 'zee5.json')
             await Actor.setValue('events', json.dumps(events, ensure_ascii=False))
 
 if __name__ == "__main__":
