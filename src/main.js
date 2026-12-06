@@ -31,31 +31,6 @@ const BROWSER_HEADERS = {
   "Accept-Language": "en-US,en;q=0.9",
 };
 
-function decodeEntities(str) {
-  return (str || "")
-    .replace(/&amp;/g, "&")
-    .replace(/&quot;/g, '"')
-    .replace(/&#x27;|&#39;/g, "'")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&nbsp;/g, " ");
-}
-
-function extractVideoId(text) {
-  // Zee5 often uses video IDs in data attributes or URLs
-  const m = text.match(/video-id["\s:=]+(\d+)/i);
-  return m ? m[1] : "";
-}
-
-function extractThumbnail(html) {
-  // Try to find a thumbnail URL from the HTML
-  const m = html.match(/src="(https:\/\/assets\.zee5\.com\/[^"]+\.jpg)"/i);
-  if (m) return m[1];
-  
-  // Fallback to a generic sports image
-  return "https://assets.zee5.com/assets/images/sports-placeholder.jpg";
-}
-
 function groupLabel(title) {
   const hay = (title || "").toLowerCase();
   if (hay.includes("cricket")) return "Cricket";
@@ -144,7 +119,7 @@ await Actor.main(async () => {
             group,
             live: item.live,
             time: item.time,
-            logo: extractThumbnail(item.html),
+            logo: "https://assets.zee5.com/assets/images/sports-placeholder.jpg",
             m3u8: `https://stream.zee5.com/live/${slug}.m3u8`, // Placeholder stream URL
             externalId: slug
           });
