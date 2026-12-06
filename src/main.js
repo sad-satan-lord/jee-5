@@ -2,10 +2,10 @@ import { Actor } from "apify";
 import { chromium } from "playwright";
 
 const STORE_NAME = "zee5-sports-live";
-const MAX_ITEMS = 100; // Max items to keep in memory/output
-const THUMB_BASE = "https://assets.zee5.com/assets"; // Common base for Zee5 images
+const MAX_ITEMS = 100;
+const THUMB_BASE = "https://assets.zee5.com/assets";
 
-// Zee5 Sports URLs for different sports
+// Zee5 Sports URLs
 const SPORTS_URLS = [
   "https://www.zee5.com/sports/cricket",
   "https://www.zee5.com/sports/football",
@@ -20,7 +20,7 @@ const IGNORED_SLUGS = new Set([
   "tennis",
   "hockey",
   "badminton",
-  "kabbadi",
+  "kabaddi",
 ]);
 
 const BROWSER_HEADERS = {
@@ -42,44 +42,67 @@ function groupLabel(title) {
   return "Sports";
 }
 
-async function renderEvents(browser, url) {
-  const context = await browser.newContext({
+async function extractEventsFromPage(browser, url) {
+  const context = await browser.newPage({
     userAgent: BROWSER_HEADERS["User-Agent"],
   });
-  const page = await context.newPage();
 
-  // Block heavy assets to keep runs fast
-  await page.route("**/*", (route) => {
-    const type = route.request().resourceType();
-    if (["image", "font", "media", "stylesheet"].includes(type)) {
-      return route.abort();
+  // Intercept network requests to find the JSON data payload
+  const jsonPayloads = [];
+  
+  context.on("response", async (response) => {
+    const contentType = response.headers()["content-type"];
+    if (contentType && contentType.includes("application/json")) {
+      try {
+        const body = await response.text();
+        const data = JSON.parse(body);
+        // Look for common keys that might contain event lists
+        if (data.events || data.data?.events || data.items) {
+          jsonPayloads.push(data);
+        }
+      } catch (e) {
+        // Ignore non-JSON responses
+      }
     }
-    return route.continue();
   });
 
   try {
-    await page.goto(url, { waitUntil: "networkidle", timeout: 45000 });
+    await context.goto(url, { waitUntil: "networkidle", timeout: 45000 });
     
-    // Get all event cards
-    const events = await page.evaluate(() => {
-      const cards = document.querySelectorAll('[data-testid="event-card"], .event-card, .sports-event');
-      const results = [];
-      cards.forEach(card => {
-        const titleEl = card.querySelector('.title, h3, h2');
-        const liveBadge = card.querySelector('[data-testid="live-badge"], .live-indicator');
-        const timeEl = card.querySelector('.time, .schedule-time');
-        
-        if (titleEl && (liveBadge || true)) { // Include all for now, filter later if needed
-          results.push({
-            title: titleEl.innerText.trim(),
-            live: !!liveBadge,
-            time: timeEl ? timeEl.innerText.trim() : "",
-            html: card.outerHTML.substring(0, 2000) // Capture snippet for parsing
-          });
-        }
+    // Wait for any dynamic content to load
+    await context.waitForTimeout(3000);
+
+    // Try to extract from JSON payloads first
+    let events = [];
+    for (const payload of jsonPayloads) {
+      const items = payload.events || payload.data?.events || payload.items || [];
+      if (Array.isArray(items)) {
+        events = events.concat(items);
+      }
+    }
+
+    // If no events found in JSON, fall back to HTML parsing
+    if (events.length === 0) {
+      console.log(`No JSON data found for ${url}, falling back to HTML parsing.`);
+      events = await context.evaluate(() => {
+        const cards = document.querySelectorAll('[data-testid="event-card"], .event-card, .sports-event');
+        const results = [];
+        cards.forEach(card => {
+          const titleEl = card.querySelector('.title, h3, h2');
+          const liveBadge = card.querySelector('[data-testid="live-badge"], .live-indicator');
+          const timeEl = card.querySelector('.time, .schedule-time');
+          
+          if (titleEl) {
+            results.push({
+              title: titleEl.innerText.trim(),
+              live: !!liveBadge,
+              time: timeEl ? timeEl.innerText.trim() : "",
+            });
+          }
+        });
+        return results;
       });
-      return results;
-    });
+    }
 
     return { events, error: "" };
   } catch (e) {
@@ -96,29 +119,29 @@ await Actor.main(async () => {
 
   try {
     for (const sportUrl of SPORTS_URLS) {
-      const r = await renderEvents(browser, sportUrl);
-      const wanted = r.events.slice(0, 20); // Limit per sport
+      console.log(`Fetching events from: ${sportUrl}`);
+      const r = await extractEventsFromPage(browser, sportUrl);
       
+      // Filter out empty titles and ignored slugs
+      const wanted = r.events
+        .filter(event => event.title && !IGNORED_SLUGS.has(event.title.toLowerCase()))
+        .slice(0, 20); // Limit per sport
+
       for (const item of wanted) {
         const title = item.title;
-        if (!title) continue;
-        
-        // Skip if it's just a category name
-        if (IGNORED_SLUGS.has(title.toLowerCase())) continue;
-
         const group = groupLabel(title);
         const slug = title.replace(/[^a-zA-Z0-9]/g, "-").toLowerCase();
         
         // Create a unique key based on title + time to avoid duplicates
-        const key = `${slug}-${item.time}`;
+        const key = `${slug}-${item.time || 'no-time'}`;
         
         if (!merged.has(key)) {
           merged.set(key, {
             slug,
             title,
             group,
-            live: item.live,
-            time: item.time,
+            live: item.live || false,
+            time: item.time || "",
             logo: "https://assets.zee5.com/assets/images/sports-placeholder.jpg",
             m3u8: `https://stream.zee5.com/live/${slug}.m3u8`, // Placeholder stream URL
             externalId: slug
