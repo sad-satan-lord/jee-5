@@ -1,0 +1,9 @@
+{
+  "name": "zee5-sports-m3u",
+  "version": "1.0.0",
+  "dependencies": {
+    "playwright": "^1.40.0",
+    "apify-client": "^2.0.0",
+    "apify-actor": "^1.0.0"
+  }
+}
