@@ -1,27 +1,41 @@
-# Use a base image with system dependencies pre-installed to avoid missing libs
 FROM python:3.10-slim
 
-# Install system dependencies required by Playwright (Chromium)
-# Added libatomic1 to fix "libatomic.so.1" error
+WORKDIR /app
+
+# Install system dependencies required by Playwright/Chromium
 RUN apt-get update && apt-get install -y \
     wget \
     unzip \
     fonts-liberation \
     fonts-noto-color-emoji \
-    libatomic1 \
+    libnss3 \
+    libatk1.0-0 \
+    libatk-bridge2.0-0 \
+    libcups2 \
+    libdrm2 \
+    libxkbcommon0 \
+    libxcomposite1 \
+    libxdamage1 \
+    libxrandr2 \
+    libgbm1 \
+    libpango-1.0-0 \
+    libcairo2 \
+    libasound2 \
+    libxi6 \
+    libxrender1 \
+    libgtk-3-0 \
+    libgdk-pixbuf2.0-0 \
+    libglib2.0-0 \
     && rm -rf /var/lib/apt/lists/*
 
-WORKDIR /app
-
-# Copy requirements and install Python packages
+# Install Python dependencies
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Install Playwright browsers (Chromium)
+# Install Playwright browsers
 RUN playwright install chromium
 
-# Copy the rest of the application code
+# Copy application code
 COPY . .
 
-# Run the main script
 CMD ["python", "main.py"]
