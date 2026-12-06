@@ -1,39 +1,23 @@
-# Use a slightly larger base image that includes common libraries
+# Use a base image with system dependencies pre-installed to avoid missing libs
 FROM python:3.10-slim
 
-# Install system dependencies required by Playwright (Chromium/WebKit)
+# Install system dependencies required by Playwright (Chromium)
+# This handles libatomic, libnss3, etc. automatically
 RUN apt-get update && apt-get install -y \
-    libnss3 \
-    libatk1.0-0 \
-    libatk-bridge2.0-0 \
-    libcups2 \
-    libdrm2 \
-    libxkbcommon0 \
-    libxcomposite1 \
-    libxdamage1 \
-    libxrandr2 \
-    libgbm1 \
-    libpango-1.0-0 \
-    libcairo2 \
-    libasound2 \
-    libxshmfence1 \
-    libglib2.0-0 \
-    libx11-xcb1 \
-    libxfixes3 \
-    libxi6 \
-    libxtst6 \
-    libgtk-3-0 \
-    libatomic1 \
+    wget \
+    unzip \
     fonts-liberation \
     fonts-noto-color-emoji \
     && rm -rf /var/lib/apt/lists/*
 
-# Set working directory
 WORKDIR /app
 
-# Copy requirements and install Python dependencies
+# Copy requirements and install Python packages
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
+
+# Install Playwright browsers (Chromium)
+RUN playwright install chromium
 
 # Copy the rest of the application code
 COPY . .
